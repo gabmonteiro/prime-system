@@ -97,6 +97,7 @@ export default function ClienteCarroPicker({ value, onChange }) {
             value={query}
             onChange={(e) => typeCliente(e.target.value)}
             onFocus={() => setOpen(true)}
+            onBlur={() => setOpen(false)}
             className={inputClass}
             placeholder="Buscar por nome ou telefone, ou cadastrar"
             required
