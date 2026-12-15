@@ -107,6 +107,12 @@ export function errorResponse(error) {
     );
   }
   if (error?.code === 11000) {
+    if (error.keyPattern?.telefoneNormalizado) {
+      return Response.json(
+        { error: "Já existe um cliente com este telefone" },
+        { status: 409 },
+      );
+    }
     return Response.json({ error: "Registro duplicado" }, { status: 409 });
   }
   console.error("Erro na API:", error);

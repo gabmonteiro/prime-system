@@ -8,7 +8,7 @@ import Select from "../ui/Select";
 
 /**
  * Seleção de cliente (autocomplete com cadastro) e veículo.
- * value: { clienteId, clienteNome, carroId, carroModelo, carroPlaca, carros }
+ * value: { clienteId, clienteNome, clienteTelefone, carroId, carroModelo, carroPlaca, carros }
  */
 export default function ClienteCarroPicker({ value, onChange }) {
   const [query, setQuery] = useState(value.clienteNome || "");
@@ -45,6 +45,7 @@ export default function ClienteCarroPicker({ value, onChange }) {
     onChange({
       clienteId: c._id,
       clienteNome: c.nome,
+      clienteTelefone: "",
       carros,
       carroId: carros.length === 1 ? carros[0]._id : "",
       carroModelo: "",
@@ -59,6 +60,7 @@ export default function ClienteCarroPicker({ value, onChange }) {
     onChange({
       clienteId: "",
       clienteNome: text,
+      clienteTelefone: value.clienteTelefone,
       carros: [],
       carroId: "",
       carroModelo: value.carroModelo,
@@ -68,6 +70,10 @@ export default function ClienteCarroPicker({ value, onChange }) {
 
   const carros = value.carros || [];
   const novoCarro = !value.carroId;
+  const novoCliente =
+    value.clienteNome &&
+    !value.clienteId &&
+    !(value.legado && !value.clienteAlterado);
   const exato = results.find(
     (r) => r.nome.toLowerCase().trim() === query.toLowerCase().trim(),
   );
@@ -78,11 +84,7 @@ export default function ClienteCarroPicker({ value, onChange }) {
         label={
           <span className="flex items-center gap-2">
             Cliente
-            {value.clienteNome &&
-              !value.clienteId &&
-              !(value.legado && !value.clienteAlterado) && (
-                <Badge color="blue">novo cadastro</Badge>
-              )}
+            {novoCliente && <Badge color="blue">novo cadastro</Badge>}
           </span>
         }
         htmlFor="cliente"
@@ -95,7 +97,7 @@ export default function ClienteCarroPicker({ value, onChange }) {
             onChange={(e) => typeCliente(e.target.value)}
             onFocus={() => setOpen(true)}
             className={inputClass}
-            placeholder="Buscar ou cadastrar cliente"
+            placeholder="Buscar por nome ou telefone, ou cadastrar"
             required
           />
           {open && (results.length > 0 || query) && (
@@ -112,6 +114,11 @@ export default function ClienteCarroPicker({ value, onChange }) {
                   <div className="flex items-center gap-2 text-sm text-gray-900">
                     <UserIcon className="h-4 w-4 text-gray-400" />
                     {c.nome}
+                    {c.telefone && (
+                      <span className="text-xs text-gray-500">
+                        {c.telefone}
+                      </span>
+                    )}
                   </div>
                   {c.carros?.length > 0 && (
                     <div className="text-xs text-gray-500 ml-6 truncate">
@@ -135,6 +142,18 @@ export default function ClienteCarroPicker({ value, onChange }) {
             </ul>
           )}
         </div>
+        {novoCliente && (
+          <input
+            type="tel"
+            aria-label="Telefone do novo cliente"
+            value={value.clienteTelefone || ""}
+            onChange={(e) =>
+              onChange({ ...value, clienteTelefone: e.target.value })
+            }
+            className={`${inputClass} mt-2`}
+            placeholder="Telefone com DDD (evita duplicar)"
+          />
+        )}
       </Field>
 
       <Field label="Veículo" htmlFor="carro">
