@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { normalizePhone } from "../libs/phone.js";
+import { formatPhone, normalizePhone } from "../libs/phone.js";
 
 export function normalizeName(nome) {
   return String(nome || "")
@@ -25,6 +25,7 @@ const ClienteSchema = new mongoose.Schema(
 
 ClienteSchema.pre("validate", function (next) {
   this.nomeNormalizado = normalizeName(this.nome);
+  this.telefone = formatPhone(this.telefone);
   this.telefoneNormalizado = normalizePhone(this.telefone);
   next();
 });

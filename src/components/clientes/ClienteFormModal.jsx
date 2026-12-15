@@ -4,6 +4,7 @@ import Modal from "../ui/Modal";
 import Field, { inputClass } from "../ui/Field";
 import { api } from "../../libs/fetcher";
 import { useToast } from "../ui/Toast";
+import PhoneInput from "../ui/PhoneInput";
 
 export default function ClienteFormModal({
   isOpen,
@@ -62,13 +63,10 @@ export default function ClienteFormModal({
           />
         </Field>
         <Field label="Telefone" htmlFor="telefone">
-          <input
+          <PhoneInput
             id="telefone"
-            type="tel"
-            className={inputClass}
             value={form.telefone}
-            placeholder="(51) 99999-9999"
-            onChange={(e) => setForm({ ...form, telefone: e.target.value })}
+            onChange={(telefone) => setForm((f) => ({ ...f, telefone }))}
           />
         </Field>
         <Field label="Observações" htmlFor="obs">
