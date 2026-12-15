@@ -1,14 +1,18 @@
 // Prepara os clientes já cadastrados para o telefone único.
 //
 //   node scripts/telefone-unico.mjs            # só mostra o relatório (não grava nada)
-//   node scripts/telefone-unico.mjs --aplicar  # grava telefoneNormalizado e cria o índice único
+//   node scripts/telefone-unico.mjs --aplicar  # padroniza "(51)99999-9999" e cria o índice único
 //
 // MONGODB_URI vem do ambiente ou do .env.local. Idempotente.
 // Se houver telefones repetidos, NADA é gravado: mescle os clientes no sistema e rode de novo.
 import dotenv from "dotenv";
 dotenv.config({ path: ".env.local", quiet: true });
 import mongoose from "mongoose";
-import { isPhoneValid, normalizePhone } from "../src/libs/phone.js";
+import {
+  formatPhone,
+  isPhoneValid,
+  normalizePhone,
+} from "../src/libs/phone.js";
 
 const APLICAR = process.argv.includes("--aplicar");
 
@@ -48,8 +52,13 @@ async function main() {
   }
 
   const pendentes = comTelefone.filter(
-    (c) => c.telefoneNormalizado !== normalizePhone(c.telefone),
+    (c) =>
+      c.telefoneNormalizado !== normalizePhone(c.telefone) ||
+      c.telefone !== formatPhone(c.telefone),
   );
+  for (const c of pendentes) {
+    console.log(`   ${c.nome}: ${c.telefone} → ${formatPhone(c.telefone)}`);
+  }
   if (APLICAR) {
     // Mesmo índice definido em src/models/cliente.js
     await col.createIndex(
@@ -62,7 +71,12 @@ async function main() {
     for (const c of pendentes) {
       await col.updateOne(
         { _id: c._id },
-        { $set: { telefoneNormalizado: normalizePhone(c.telefone) } },
+        {
+          $set: {
+            telefone: formatPhone(c.telefone),
+            telefoneNormalizado: normalizePhone(c.telefone),
+          },
+        },
       );
     }
   }

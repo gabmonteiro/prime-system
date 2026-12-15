@@ -3,14 +3,19 @@ import Carro from "../models/carro.js";
 import Servico from "../models/servico.js";
 import { badRequest, escapeRegex, notFound, toObjectId } from "../libs/api.js";
 import { round2 } from "../libs/money.js";
-import { isPhoneValid, normalizePhone } from "../libs/phone.js";
+import { normalizePhone, phoneProblem } from "../libs/phone.js";
 
 /** Garante telefone completo e que nenhum outro cliente use o mesmo número. */
 async function assertTelefone(telefone, ignorarId) {
   const telefoneNormalizado = normalizePhone(telefone);
   if (!telefone?.trim()) return;
-  if (!isPhoneValid(telefone)) {
-    throw badRequest("Telefone inválido. Informe com DDD, ex: (51) 99999-9999");
+  const problema = phoneProblem(telefone);
+  if (problema) {
+    throw badRequest(
+      problema.sugestao
+        ? `${problema.mensagem}: ${problema.sugestao}`
+        : problema.mensagem,
+    );
   }
   const dup = await Cliente.findOne({
     telefoneNormalizado,
@@ -24,10 +29,9 @@ async function assertTelefone(telefone, ignorarId) {
 /** Condição de busca por telefone, com ou sem máscara (mínimo 3 números). */
 function buscaTelefone(q) {
   if (/\p{L}/u.test(q)) return [];
-  const digitos = normalizePhone(q)?.replace(/\D/g, "") || "";
-  return digitos.length >= 3
-    ? [{ telefoneNormalizado: new RegExp(digitos) }]
-    : [];
+  return [...new Set([q.replace(/\D/g, ""), normalizePhone(q) || ""])]
+    .filter((digitos) => digitos.length >= 3)
+    .map((digitos) => ({ telefoneNormalizado: new RegExp(digitos) }));
 }
 
 /**

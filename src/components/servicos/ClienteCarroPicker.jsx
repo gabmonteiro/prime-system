@@ -5,6 +5,7 @@ import { api, qs } from "../../libs/fetcher";
 import Field, { inputClass } from "../ui/Field";
 import Badge from "../ui/Badge";
 import Select from "../ui/Select";
+import PhoneInput from "../ui/PhoneInput";
 
 /**
  * Seleção de cliente (autocomplete com cadastro) e veículo.
@@ -143,15 +144,14 @@ export default function ClienteCarroPicker({ value, onChange }) {
           )}
         </div>
         {novoCliente && (
-          <input
-            type="tel"
+          <PhoneInput
+            className="mt-2"
             aria-label="Telefone do novo cliente"
-            value={value.clienteTelefone || ""}
-            onChange={(e) =>
-              onChange({ ...value, clienteTelefone: e.target.value })
+            placeholder="Celular: (51)99999-9999"
+            value={value.clienteTelefone}
+            onChange={(clienteTelefone) =>
+              onChange({ ...value, clienteTelefone })
             }
-            className={`${inputClass} mt-2`}
-            placeholder="Telefone com DDD (evita duplicar)"
           />
         )}
       </Field>
