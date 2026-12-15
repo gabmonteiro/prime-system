@@ -21,6 +21,7 @@ function emptyForm() {
   return {
     clienteId: "",
     clienteNome: "",
+    clienteTelefone: "",
     carros: [],
     carroId: "",
     carroModelo: "",
@@ -156,6 +157,7 @@ export default function ServicoFormModal({
         ? {
             clienteId: form.clienteId || undefined,
             clienteNome: form.clienteId ? undefined : form.clienteNome,
+            clienteTelefone: form.clienteId ? undefined : form.clienteTelefone,
             carroId: form.carroId || undefined,
             carroModelo: form.carroId ? undefined : form.carroModelo,
             carroPlaca: form.carroId ? undefined : form.carroPlaca,

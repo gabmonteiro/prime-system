@@ -3,10 +3,36 @@ import Carro from "../models/carro.js";
 import Servico from "../models/servico.js";
 import { badRequest, escapeRegex, notFound, toObjectId } from "../libs/api.js";
 import { round2 } from "../libs/money.js";
+import { isPhoneValid, normalizePhone } from "../libs/phone.js";
+
+/** Garante telefone completo e que nenhum outro cliente use o mesmo número. */
+async function assertTelefone(telefone, ignorarId) {
+  const telefoneNormalizado = normalizePhone(telefone);
+  if (!telefone?.trim()) return;
+  if (!isPhoneValid(telefone)) {
+    throw badRequest("Telefone inválido. Informe com DDD, ex: (51) 99999-9999");
+  }
+  const dup = await Cliente.findOne({
+    telefoneNormalizado,
+    ...(ignorarId ? { _id: { $ne: ignorarId } } : {}),
+  }).lean();
+  if (dup) {
+    throw badRequest(`Este telefone já está cadastrado para "${dup.nome}"`);
+  }
+}
+
+/** Condição de busca por telefone, com ou sem máscara (mínimo 3 números). */
+function buscaTelefone(q) {
+  if (/\p{L}/u.test(q)) return [];
+  const digitos = normalizePhone(q)?.replace(/\D/g, "") || "";
+  return digitos.length >= 3
+    ? [{ telefoneNormalizado: new RegExp(digitos) }]
+    : [];
+}
 
 /**
  * Resolve cliente e carro de um payload de serviço:
- * - clienteId ou clienteNome (busca pelo nome normalizado ou cria)
+ * - clienteId ou clienteNome + clienteTelefone (busca pelo nome normalizado ou cria)
  * - carroId ou carroModelo (+ carroPlaca) (busca no cliente ou cria)
  */
 export async function resolveClienteECarro(data) {
@@ -16,12 +42,25 @@ export async function resolveClienteECarro(data) {
     if (!cliente) throw badRequest("Cliente não encontrado");
   } else if (data.clienteNome?.trim()) {
     const nomeNormalizado = normalizeName(data.clienteNome);
-    cliente =
-      (await Cliente.findOne({ nomeNormalizado })) ||
-      (await Cliente.create({
+    const telefone = data.clienteTelefone?.trim() || undefined;
+    cliente = await Cliente.findOne({ nomeNormalizado });
+    await assertTelefone(telefone, cliente?._id);
+    if (!cliente) {
+      cliente = await Cliente.create({
         nome: data.clienteNome.trim(),
-        telefone: data.clienteTelefone?.trim() || undefined,
-      }));
+        telefone,
+      });
+    } else if (telefone && !cliente.telefone) {
+      cliente.telefone = telefone;
+      await cliente.save();
+    } else if (
+      telefone &&
+      normalizePhone(telefone) !== normalizePhone(cliente.telefone)
+    ) {
+      throw badRequest(
+        `Já existe "${cliente.nome}" com outro telefone (${cliente.telefone}). Se for a mesma pessoa, selecione na lista; senão, use um nome diferente.`,
+      );
+    }
   } else {
     throw badRequest("Informe o cliente");
   }
@@ -96,6 +135,7 @@ export async function listClientes({ q, page, limit, skip }) {
     match.$or = [
       { nomeNormalizado: rx },
       { telefone: new RegExp(escapeRegex(q.trim()), "i") },
+      ...buscaTelefone(q),
       { _id: { $in: carros.map((c) => c.cliente) } },
     ];
   }
@@ -163,7 +203,12 @@ export async function listClientes({ q, page, limit, skip }) {
 /** Busca rápida para o autocomplete do formulário de serviço. */
 export async function searchClientes(q, limit = 8) {
   const filter = q?.trim()
-    ? { nomeNormalizado: new RegExp(escapeRegex(normalizeName(q)), "i") }
+    ? {
+        $or: [
+          { nomeNormalizado: new RegExp(escapeRegex(normalizeName(q)), "i") },
+          ...buscaTelefone(q),
+        ],
+      }
     : {};
   const clientes = await Cliente.find(filter)
     .sort({ updatedAt: -1 })
@@ -243,6 +288,7 @@ export async function createCliente(data) {
     nomeNormalizado: normalizeName(data.nome),
   });
   if (existente) throw badRequest("Já existe um cliente com este nome");
+  await assertTelefone(data.telefone);
   return Cliente.create({
     nome: data.nome.trim(),
     telefone: data.telefone?.trim(),
@@ -263,7 +309,14 @@ export async function updateCliente(id, data) {
     if (dup) throw badRequest("Já existe um cliente com este nome");
     cliente.nome = data.nome.trim();
   }
-  if (data.telefone !== undefined) cliente.telefone = data.telefone.trim();
+  if (data.telefone !== undefined) {
+    const telefone = data.telefone?.trim() || undefined;
+    // Só valida se mudou: telefone antigo sem DDD não impede editar o resto
+    if (telefone !== (cliente.telefone || undefined)) {
+      await assertTelefone(telefone, cliente._id);
+    }
+    cliente.telefone = telefone;
+  }
   if (data.obs !== undefined) cliente.obs = data.obs.trim();
   await cliente.save();
   // Mantém o nome exibido nos serviços sincronizado
@@ -307,6 +360,11 @@ export async function mergeClientes(fromId, toId) {
     { $set: { clienteRef: to._id, cliente: to.nome } },
   );
   await Cliente.deleteOne({ _id: from._id });
+  // Depois de excluir a origem, para o telefone não conflitar com ela mesma
+  if (!to.telefone && from.telefone) {
+    to.telefone = from.telefone;
+    await to.save();
+  }
   return {
     from: from.toObject(),
     to: to.toObject(),
