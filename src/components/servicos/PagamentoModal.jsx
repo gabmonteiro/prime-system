@@ -4,6 +4,7 @@ import {
   CheckCircleIcon,
   ClockIcon,
   ArrowUturnLeftIcon,
+  PencilIcon,
 } from "@heroicons/react/24/outline";
 import Modal from "../ui/Modal";
 import DatePicker from "../ui/DatePicker";
@@ -12,7 +13,7 @@ import Badge from "../ui/Badge";
 import ContaSelect from "./ContaSelect";
 import { api } from "../../libs/fetcher";
 import { formatMoney } from "../../libs/money";
-import { formatDate, todayYmd, toDateOnly } from "../../libs/dates";
+import { formatDate, todayYmd, toDateOnly, toYmd } from "../../libs/dates";
 import { useToast } from "../ui/Toast";
 
 /** Recebimentos de um serviço: receber parcelas (escolhendo a conta) ou desfazer. */
@@ -29,11 +30,14 @@ export default function PagamentoModal({
   const [data, setData] = useState(todayYmd());
   const [busy, setBusy] = useState(null);
   const [atual, setAtual] = useState(servico);
+  // Parcela com a data do recebimento em edição: { id, data }
+  const [editando, setEditando] = useState(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setAtual(servico);
     setData(todayYmd());
+    setEditando(null);
     const ativas = contas.filter((c) => c.ativa !== false && !c.sistema);
     setConta((prev) => prev || (ativas.length === 1 ? ativas[0]._id : ""));
   }, [isOpen, servico, contas]);
@@ -62,6 +66,24 @@ export default function PagamentoModal({
       onSaved?.(updated);
       toast("Recebimento registrado!");
       if (updated.pago) onClose();
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function salvarData() {
+    setBusy(editando.id);
+    try {
+      const updated = await api("/api/servico/pagamento", {
+        method: "PUT",
+        body: { id: atual._id, parcelaId: editando.id, data: editando.data },
+      });
+      setAtual(updated);
+      onSaved?.(updated);
+      setEditando(null);
+      toast("Data do recebimento alterada!");
     } catch (err) {
       toast(err.message, "error");
     } finally {
@@ -141,7 +163,7 @@ export default function PagamentoModal({
           {parcelas.map((p) => {
             const atrasada = !p.pago && new Date(p.vencimento) < hoje;
             return (
-              <li key={p._id} className="flex items-center gap-3 p-3">
+              <li key={p._id} className="flex flex-wrap items-center gap-3 p-3">
                 {p.pago ? (
                   <CheckCircleIcon className="h-5 w-5 text-green-600 shrink-0" />
                 ) : (
@@ -169,16 +191,33 @@ export default function PagamentoModal({
                 </div>
                 {canEdit &&
                   (p.pago ? (
-                    <button
-                      type="button"
-                      onClick={() => estornar(p._id)}
-                      disabled={busy}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-xs text-gray-600 rounded hover:bg-gray-100 disabled:opacity-50"
-                      title="Desfazer recebimento"
-                    >
-                      <ArrowUturnLeftIcon className="h-4 w-4" />
-                      <span className="hidden sm:inline">Desfazer</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditando({
+                            id: p._id,
+                            data: toYmd(p.dataPagamento),
+                          })
+                        }
+                        disabled={busy}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-xs text-gray-600 rounded hover:bg-gray-100 disabled:opacity-50"
+                        title="Alterar data do recebimento"
+                      >
+                        <PencilIcon className="h-4 w-4" />
+                        <span className="hidden sm:inline">Data</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => estornar(p._id)}
+                        disabled={busy}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-xs text-gray-600 rounded hover:bg-gray-100 disabled:opacity-50"
+                        title="Desfazer recebimento"
+                      >
+                        <ArrowUturnLeftIcon className="h-4 w-4" />
+                        <span className="hidden sm:inline">Desfazer</span>
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"
@@ -189,6 +228,37 @@ export default function PagamentoModal({
                       {busy === p._id ? "..." : "Receber"}
                     </button>
                   ))}
+                {editando?.id === p._id && (
+                  <div className="w-full flex flex-wrap items-end gap-2">
+                    <Field
+                      label="Data do recebimento"
+                      htmlFor="novaDataReceb"
+                      className="w-full sm:w-auto sm:flex-1"
+                    >
+                      <DatePicker
+                        id="novaDataReceb"
+                        value={editando.data}
+                        onChange={(v) => setEditando({ id: p._id, data: v })}
+                      />
+                    </Field>
+                    <button
+                      type="button"
+                      onClick={() => setEditando(null)}
+                      disabled={busy}
+                      className="flex-1 sm:flex-none px-3 py-2 text-sm text-gray-700 bg-gray-100 border border-gray-300 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={salvarData}
+                      disabled={busy || !editando.data}
+                      className="flex-1 sm:flex-none px-3 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      Salvar
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })}
