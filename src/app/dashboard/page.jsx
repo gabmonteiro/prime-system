@@ -30,6 +30,7 @@ import { api } from "../../libs/fetcher";
 import { formatMoney } from "../../libs/money";
 import { brandColor } from "../../libs/theme";
 import { formatDate, formatMonthKey, toDateOnly } from "../../libs/dates";
+import AgendaHoje from "../../components/dashboard/AgendaHoje";
 
 const delta = (atual, anterior) =>
   anterior ? (atual - anterior) / Math.abs(anterior) : null;
@@ -208,6 +209,8 @@ export default function DashboardPage() {
             </span>
           </div>
         </div>
+
+        <AgendaHoje agenda={data.agenda} />
 
         {/* KPIs principais */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 mb-3 sm:mb-6">

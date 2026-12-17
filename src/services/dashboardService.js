@@ -3,6 +3,8 @@ import Despesa from "../models/despesa.js";
 import FuturaCompra from "../models/futuraCompra.js";
 import User from "../models/user.js";
 import { listContasComSaldo } from "./contaService.js";
+import { getAgendaHoje } from "./agendaService.js";
+import { FILTRO_FINALIZADO } from "../libs/agenda.js";
 import { round2 } from "../libs/money.js";
 import {
   getFiscalMonthKey,
@@ -85,7 +87,7 @@ export async function getDashboard({ mes, fiscalStart, can }) {
     verServicos ? recebimentosEntre(start12, end) : [],
     verServicos
       ? Servico.find(
-          { data: { $gte: start12, $lt: end } },
+          { data: { $gte: start12, $lt: end }, ...FILTRO_FINALIZADO },
           {
             data: 1,
             valorTotal: 1,
@@ -302,7 +304,7 @@ export async function getDashboard({ mes, fiscalStart, can }) {
   let aReceber = { total: 0, atrasado: 0, atrasadas: 0, proximas: [] };
   if (verServicos) {
     const abertas = await Servico.aggregate([
-      { $match: { "parcelas.pago": false } },
+      { $match: { "parcelas.pago": false, ...FILTRO_FINALIZADO } },
       { $addFields: { totalParcelas: { $size: "$parcelas" } } },
       { $unwind: "$parcelas" },
       { $match: { "parcelas.pago": false } },
@@ -328,6 +330,8 @@ export async function getDashboard({ mes, fiscalStart, can }) {
       proximas: abertas.slice(0, 8),
     };
   }
+
+  const agenda = verServicos ? await getAgendaHoje() : null;
 
   // --- Contas --------------------------------------------------------------
   const contas = verContas
@@ -373,6 +377,7 @@ export async function getDashboard({ mes, fiscalStart, can }) {
     topClientes,
     divisao,
     aReceber,
+    agenda,
     contas: contas.map((c) => ({
       _id: c._id,
       nome: c.nome,

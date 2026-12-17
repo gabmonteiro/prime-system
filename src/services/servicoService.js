@@ -1,6 +1,7 @@
 import Servico from "../models/servico.js";
 import TipoServico from "../models/tipoServico.js";
 import Conta from "../models/conta.js";
+import Cliente from "../models/cliente.js";
 import { resolveClienteECarro } from "./clienteService.js";
 import { badRequest, notFound, searchRegex, toObjectId } from "../libs/api.js";
 import { round2, splitAmount } from "../libs/money.js";
@@ -10,12 +11,13 @@ import {
   toDateOnly,
   toYmd,
 } from "../libs/dates.js";
+import { FILTRO_FINALIZADO, SITUACOES, isHora } from "../libs/agenda.js";
 
-const POPULATE = [
+export const POPULATE = [
   { path: "tipoServico" },
   { path: "participantes", select: "name email" },
   { path: "parcelas.conta", select: "nome tipo" },
-  { path: "clienteRef", select: "nome telefone" },
+  { path: "clienteRef", select: "nome telefone endereco" },
   { path: "carroRef", select: "modelo placa cor" },
 ];
 
@@ -180,6 +182,69 @@ async function normalizePayload(data, current = null) {
 }
 
 // ---------------------------------------------------------------------------
+// Agenda
+// ---------------------------------------------------------------------------
+
+const MAX_DIAS = 30;
+
+/** { duracaoMin, duracaoDias }: minutos no mesmo dia OU vários dias. */
+export function normalizeDuracao(data, current = {}) {
+  const informou =
+    data.duracaoMin !== undefined || data.duracaoDias !== undefined;
+  const origem = informou ? data : current || {};
+  const dias = origem.duracaoDias ? Number(origem.duracaoDias) : 0;
+  const min = origem.duracaoMin ? Number(origem.duracaoMin) : 0;
+  if (dias && (!Number.isInteger(dias) || dias < 1 || dias > MAX_DIAS)) {
+    throw badRequest(`Duração deve ter no máximo ${MAX_DIAS} dias`);
+  }
+  if (min && (!Number.isInteger(min) || min < 5 || min > 24 * 60)) {
+    throw badRequest("Duração inválida");
+  }
+  if (dias > 1) return { duracaoMin: undefined, duracaoDias: dias };
+  return { duracaoMin: min || undefined, duracaoDias: undefined };
+}
+
+/** Campos da agenda. Nenhum é obrigatório. */
+function normalizeAgenda(data, dataServico, current = {}) {
+  const horaInicio = (data.horaInicio ?? current.horaInicio) || undefined;
+  if (horaInicio && !isHora(horaInicio)) throw badRequest("Horário inválido");
+  const duracao = normalizeDuracao(data, current);
+  const transporte = (data.transporte ?? current.transporte) || undefined;
+  if (transporte && !["traz", "busca"].includes(transporte)) {
+    throw badRequest("Escolha se o cliente traz ou se vamos buscar");
+  }
+  const busca = transporte === "busca";
+  const entrega = busca
+    ? (data.entrega ?? current.entrega) || "leva"
+    : undefined;
+  if (entrega && !["leva", "retira"].includes(entrega)) {
+    throw badRequest("Opção de entrega inválida");
+  }
+  const endereco = busca
+    ? String(data.endereco ?? current.endereco ?? "").trim() || undefined
+    : undefined;
+  return {
+    horaInicio,
+    ...duracao,
+    dataFim: new Date(
+      dataServico.getTime() + ((duracao.duracaoDias || 1) - 1) * 864e5,
+    ),
+    transporte,
+    entrega,
+    endereco,
+  };
+}
+
+/** Guarda o endereço no cliente se ele ainda não tiver um. */
+async function lembrarEndereco(clienteId, endereco) {
+  if (!clienteId || !endereco) return;
+  await Cliente.updateOne(
+    { _id: clienteId, endereco: { $in: [null, ""] } },
+    { $set: { endereco } },
+  );
+}
+
+// ---------------------------------------------------------------------------
 // CRUD
 // ---------------------------------------------------------------------------
 
@@ -192,6 +257,11 @@ export async function getServicoById(id) {
 
 export async function createServico(data) {
   const n = await normalizePayload(data);
+  const situacao = data.situacao || "finalizado";
+  if (!["agendado", "finalizado"].includes(situacao)) {
+    throw badRequest("Situação inválida");
+  }
+  const agenda = normalizeAgenda(data, n.data);
   const { cliente, carro } = await resolveClienteECarro(data);
 
   const parcelas = buildParcelas({
@@ -224,17 +294,21 @@ export async function createServico(data) {
     formaPagamento: n.formaPagamento,
     parcelas,
     obs: n.obs,
+    situacao,
+    ...agenda,
   });
   syncPago(servico);
   await servico.save();
+  await lembrarEndereco(servico.clienteRef, servico.endereco);
   return getServicoById(servico._id);
 }
 
-export async function updateServico(id, data) {
+export async function updateServico(id, data, novaSituacao = null) {
   const servico = await Servico.findById(toObjectId(id));
   if (!servico) throw notFound("Serviço não encontrado");
 
   const n = await normalizePayload(data, servico.toObject());
+  const agenda = normalizeAgenda(data, n.data, servico.toObject());
 
   if (data.clienteId || data.clienteNome || data.carroId || data.carroModelo) {
     const { cliente, carro } = await resolveClienteECarro(data);
@@ -281,7 +355,34 @@ export async function updateServico(id, data) {
   servico.participantes = n.participantes;
   servico.formaPagamento = n.formaPagamento;
   servico.obs = n.obs;
+  servico.set(agenda);
+  if (novaSituacao) servico.situacao = novaSituacao;
   syncPago(servico);
+  await servico.save();
+  await lembrarEndereco(servico.clienteRef, servico.endereco);
+  return getServicoById(servico._id);
+}
+
+/**
+ * Muda a situação. Finalizar também confirma data, valor e participantes, porque
+ * a divisão entre sócios depende deles. O que já foi recebido não é desfeito.
+ */
+export async function alterarSituacao(id, situacao, data = {}) {
+  if (!Object.hasOwn(SITUACOES, situacao || "")) {
+    throw badRequest("Situação inválida");
+  }
+  if (situacao === "finalizado") {
+    const { data: dia, valorPersonalizado, participantes } = data;
+    return updateServico(
+      id,
+      { data: dia, valorPersonalizado, participantes },
+      situacao,
+    );
+  }
+  const servico = await Servico.findById(toObjectId(id));
+  if (!servico) throw notFound("Serviço não encontrado");
+  servico.situacao = situacao;
+  if (!servico.dataFim) servico.dataFim = servico.data;
   await servico.save();
   return getServicoById(servico._id);
 }
@@ -376,6 +477,21 @@ export function buildServicoMatch(searchParams, fiscalStart) {
       $elemMatch: { pago: false, vencimento: { $lt: hoje } },
     };
   }
+  // Agendado ainda não é dívida; cancelado só aparece quando é pedido
+  const situacao = searchParams.get("situacao");
+  if (situacao === "cancelado") {
+    match.situacao = { $in: ["cancelado", "nao_veio"] };
+  } else if (situacao === "agendado") {
+    match.situacao = "agendado";
+  } else if (
+    situacao === "finalizado" ||
+    ["pendente", "atrasado"].includes(status)
+  ) {
+    Object.assign(match, FILTRO_FINALIZADO);
+  } else {
+    match.situacao = { $nin: ["cancelado", "nao_veio"] };
+  }
+
   const forma = searchParams.get("forma");
   if (forma === "parcelado" || forma === "avista") {
     match.formaPagamento =
@@ -422,15 +538,19 @@ const VALOR_EXPR = {
 
 export async function listServicos({ match, page, limit, skip }) {
   const hoje = toDateOnly(new Date());
-  const [data, statsAgg] = await Promise.all([
+  // Os cards somam só o que foi feito, a não ser que o filtro peça outra situação
+  const misto = Array.isArray(match.situacao?.$nin);
+  const matchStats = misto ? { ...match, ...FILTRO_FINALIZADO } : match;
+  const [data, total, statsAgg] = await Promise.all([
     Servico.find(match)
       .sort({ data: -1, createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .populate(POPULATE)
       .lean(),
+    Servico.countDocuments(match),
     Servico.aggregate([
-      { $match: match },
+      { $match: matchStats },
       {
         $project: {
           valor: VALOR_EXPR,
@@ -491,9 +611,10 @@ export async function listServicos({ match, page, limit, skip }) {
   };
   return {
     data,
-    total: s.total,
+    total,
     stats: {
       total: s.total,
+      agendados: total - s.total,
       valorTotal: round2(s.valorTotal),
       recebido: round2(s.recebido),
       aReceber: round2(s.valorTotal - s.recebido),

@@ -15,6 +15,7 @@ import {
   DocumentTextIcon,
   IdentificationIcon,
   BuildingLibraryIcon,
+  CalendarDaysIcon,
 } from "@heroicons/react/24/outline";
 import {
   HomeIcon as HomeIconSolid,
@@ -27,6 +28,7 @@ import {
   DocumentTextIcon as DocumentTextIconSolid,
   IdentificationIcon as IdentificationIconSolid,
   BuildingLibraryIcon as BuildingLibraryIconSolid,
+  CalendarDaysIcon as CalendarDaysIconSolid,
 } from "@heroicons/react/24/solid";
 import { ROLE_LABELS } from "../../libs/permissions";
 import { BrandLogo } from "../../context/brandingContext";
@@ -39,6 +41,14 @@ const LINKS = [
     iconSolid: HomeIconSolid,
     description: "Visão geral do sistema",
     permission: "dashboard:read",
+  },
+  {
+    href: "/dashboard/agenda",
+    label: "Agenda",
+    icon: CalendarDaysIcon,
+    iconSolid: CalendarDaysIconSolid,
+    description: "Horários e buscas",
+    permission: "servicos:read",
   },
   {
     href: "/dashboard/servicos",

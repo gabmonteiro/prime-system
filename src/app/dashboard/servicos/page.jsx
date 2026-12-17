@@ -13,6 +13,7 @@ import {
   BanknotesIcon,
   ClockIcon,
   CheckCircleIcon,
+  CalendarDaysIcon,
 } from "@heroicons/react/24/outline";
 import DashboardLayout from "../DashboardLayout";
 import { useAuth } from "../../../context/authContext";
@@ -27,6 +28,9 @@ import { useToast } from "../../../components/ui/Toast";
 import ServicoFormModal from "../../../components/servicos/ServicoFormModal";
 import PagamentoModal from "../../../components/servicos/PagamentoModal";
 import StatusPagamento from "../../../components/servicos/StatusPagamento";
+import AgendamentoModal from "../../../components/agenda/AgendamentoModal";
+import SituacaoBadge from "../../../components/agenda/SituacaoBadge";
+import { isAgendado, isCancelado } from "../../../libs/agenda";
 import useApiList, { useFilters } from "../../../hooks/useApiList";
 import useLookups from "../../../hooks/useLookups";
 import { api } from "../../../libs/fetcher";
@@ -41,6 +45,7 @@ import {
 const INITIAL_FILTERS = {
   q: "",
   status: "",
+  situacao: "",
   mes: "",
   tipoServico: "",
   participante: "",
@@ -69,6 +74,7 @@ export default function ServicosPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [pagamento, setPagamento] = useState(null);
+  const [agendamento, setAgendamento] = useState(null);
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -108,18 +114,35 @@ export default function ServicosPage() {
     <div
       className={`flex items-center ${compact ? "justify-end gap-1" : "gap-2"}`}
     >
-      <button
-        onClick={() => setPagamento(s)}
-        className={
-          compact
-            ? `p-1.5 rounded-full ${s.pago ? "text-green-600 hover:bg-green-50" : "text-orange-600 hover:bg-orange-50"}`
-            : "flex-1 inline-flex items-center justify-center px-3 py-2 bg-green-50 text-green-700 text-sm font-medium rounded-lg hover:bg-green-100"
-        }
-        title="Pagamento"
-      >
-        <BanknotesIcon className="h-4 w-4" />
-        {!compact && <span className="ml-1">Pagamento</span>}
-      </button>
+      {(isAgendado(s) || isCancelado(s)) && (
+        <button
+          onClick={() => setAgendamento(s)}
+          className={
+            compact
+              ? "p-1.5 rounded-full text-blue-600 hover:bg-blue-50"
+              : "flex-1 inline-flex items-center justify-center px-3 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700"
+          }
+          title="Ver agendamento"
+        >
+          <CalendarDaysIcon className="h-4 w-4" />
+          {!compact && <span className="ml-1">Abrir</span>}
+        </button>
+      )}
+      {/* No celular, o pagamento do agendado fica dentro de "Abrir" */}
+      {(compact || !isAgendado(s)) && (
+        <button
+          onClick={() => setPagamento(s)}
+          className={
+            compact
+              ? `p-1.5 rounded-full ${s.pago ? "text-green-600 hover:bg-green-50" : "text-orange-600 hover:bg-orange-50"}`
+              : "flex-1 inline-flex items-center justify-center px-3 py-2 bg-green-50 text-green-700 text-sm font-medium rounded-lg hover:bg-green-100"
+          }
+          title="Pagamento"
+        >
+          <BanknotesIcon className="h-4 w-4" />
+          {!compact && <span className="ml-1">Pagamento</span>}
+        </button>
+      )}
       {canUpdate && (
         <button
           onClick={() => {
@@ -188,7 +211,13 @@ export default function ServicosPage() {
           icon={WrenchScrewdriverIcon}
           label="Serviços"
           value={stats?.total ?? 0}
-          hint={stats ? `Ticket médio ${formatMoney(stats.ticketMedio)}` : ""}
+          hint={
+            stats?.agendados
+              ? `+ ${stats.agendados} agendado(s)`
+              : stats
+                ? `Ticket médio ${formatMoney(stats.ticketMedio)}`
+                : ""
+          }
           loading={!stats}
         />
         <StatCard
@@ -235,6 +264,16 @@ export default function ServicosPage() {
             { value: "pago", label: "Pagos" },
             { value: "pendente", label: "Não pagos / parciais" },
             { value: "atrasado", label: "Com parcela atrasada" },
+          ]}
+        />
+        <Select
+          value={filters.situacao}
+          onChange={(v) => setFilter("situacao", v)}
+          options={[
+            { value: "", label: "Feitos e agendados" },
+            { value: "finalizado", label: "Só feitos" },
+            { value: "agendado", label: "Só agendados" },
+            { value: "cancelado", label: "Cancelados / não veio" },
           ]}
         />
         <Select
@@ -302,6 +341,7 @@ export default function ServicosPage() {
                             ? "Sem tipo"
                             : s.tipoServico?.nome || "N/A"}{" "}
                           · {formatDate(s.data)}
+                          {s.horaInicio && ` ${s.horaInicio}`}
                         </p>
                         {s.participantes?.length > 0 && (
                           <p className="text-xs text-gray-400 truncate">
@@ -313,7 +353,10 @@ export default function ServicosPage() {
                         <div className="text-sm font-semibold text-gray-900 mb-1">
                           {formatMoney(s.valorTotal)}
                         </div>
-                        <StatusPagamento servico={s} />
+                        <div className="flex flex-col items-end gap-1">
+                          <SituacaoBadge servico={s} />
+                          <StatusPagamento servico={s} />
+                        </div>
                       </div>
                     </div>
                     {acoes(s)}
@@ -391,6 +434,15 @@ export default function ServicosPage() {
                         </td>
                         <td className="px-4 xl:px-6 py-3 whitespace-nowrap text-sm text-gray-900">
                           {formatDate(s.data)}
+                          {s.horaInicio && (
+                            <span className="text-gray-500">
+                              {" "}
+                              {s.horaInicio}
+                            </span>
+                          )}
+                          <div>
+                            <SituacaoBadge servico={s} />
+                          </div>
                         </td>
                         <td className="px-4 xl:px-6 py-3 text-sm text-gray-900 max-w-[220px]">
                           {s.participantes?.length ? (
@@ -445,6 +497,18 @@ export default function ServicosPage() {
         usuarios={usuarios}
         contas={contas}
         onSaved={reload}
+      />
+      <AgendamentoModal
+        servico={agendamento}
+        onClose={() => setAgendamento(null)}
+        usuarios={usuarios}
+        canEdit={canUpdate}
+        onSaved={reload}
+        onEdit={(s) => {
+          setEditing(s);
+          setFormOpen(true);
+        }}
+        onPagamento={setPagamento}
       />
       <PagamentoModal
         isOpen={!!pagamento}

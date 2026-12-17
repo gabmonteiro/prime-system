@@ -9,13 +9,20 @@ import {
 import TipoServico from "../../../models/tipoServico.js";
 import Servico from "../../../models/servico.js";
 import { round2 } from "../../../libs/money.js";
+import { FILTRO_FINALIZADO } from "../../../libs/agenda.js";
+import { normalizeDuracao } from "../../../services/servicoService.js";
 
 function normalize(data, current = {}) {
   const nome = (data.nome ?? current.nome ?? "").trim();
   if (!nome) throw badRequest("Nome é obrigatório");
   const valor = round2(data.valor ?? current.valor);
   if (!(valor >= 0)) throw badRequest("Valor inválido");
-  return { nome, valor, desc: (data.desc ?? current.desc ?? "").trim() };
+  return {
+    nome,
+    valor,
+    desc: (data.desc ?? current.desc ?? "").trim(),
+    ...normalizeDuracao(data, current),
+  };
 }
 
 export const GET = route("tipos-servicos:read", async ({ searchParams }) => {
@@ -32,7 +39,7 @@ export const GET = route("tipos-servicos:read", async ({ searchParams }) => {
   const [tipos, uso] = await Promise.all([
     TipoServico.find(filter).sort({ nome: 1 }).lean(),
     Servico.aggregate([
-      { $match: { tipoServico: { $ne: null } } },
+      { $match: { tipoServico: { $ne: null }, ...FILTRO_FINALIZADO } },
       {
         $group: {
           _id: "$tipoServico",

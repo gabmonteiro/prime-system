@@ -62,6 +62,20 @@ const ServicoSchema = new mongoose.Schema({
     type: Date,
     required: true,
   },
+  // Agenda (tudo opcional). `situacao` não depende do pagamento; registros
+  // antigos não têm o campo e contam como finalizados.
+  situacao: {
+    type: String,
+    enum: ["agendado", "finalizado", "cancelado", "nao_veio"],
+    default: "finalizado",
+  },
+  horaInicio: { type: String }, // "HH:mm", horário de Brasília
+  duracaoMin: { type: Number },
+  duracaoDias: { type: Number }, // só quando passa de um dia (dias corridos)
+  dataFim: { type: Date }, // último dia ocupado, calculado
+  transporte: { type: String, enum: ["traz", "busca"] },
+  entrega: { type: String, enum: ["leva", "retira"] }, // só quando buscamos
+  endereco: { type: String, trim: true },
   participantes: [
     {
       type: mongoose.Schema.Types.ObjectId,
@@ -95,6 +109,7 @@ const ServicoSchema = new mongoose.Schema({
 
 ServicoSchema.index({ data: -1, createdAt: -1 });
 ServicoSchema.index({ "parcelas.dataPagamento": 1 });
+ServicoSchema.index({ situacao: 1, dataFim: 1 });
 
 ServicoSchema.pre("save", function (next) {
   this.updatedAt = Date.now();

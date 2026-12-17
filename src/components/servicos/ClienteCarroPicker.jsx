@@ -46,6 +46,12 @@ export default function ClienteCarroPicker({ value, onChange }) {
     onChange({
       clienteId: c._id,
       clienteNome: c.nome,
+      // Já preenche o endereço salvo do cliente
+      clienteEndereco: c.endereco || "",
+      endereco:
+        value.endereco && value.endereco !== value.clienteEndereco
+          ? value.endereco
+          : c.endereco || "",
       clienteTelefone: "",
       carros,
       carroId: carros.length === 1 ? carros[0]._id : "",

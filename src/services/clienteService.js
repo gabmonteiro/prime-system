@@ -3,6 +3,7 @@ import Carro from "../models/carro.js";
 import Servico from "../models/servico.js";
 import { badRequest, escapeRegex, notFound, toObjectId } from "../libs/api.js";
 import { round2 } from "../libs/money.js";
+import { FILTRO_FINALIZADO, situacaoDe } from "../libs/agenda.js";
 import { normalizePhone, phoneProblem } from "../libs/phone.js";
 
 /** Garante telefone completo e que nenhum outro cliente use o mesmo número. */
@@ -105,7 +106,7 @@ export async function resolveClienteECarro(data) {
 // Estatísticas de serviços por cliente/carro
 function statsPipeline(field) {
   return [
-    { $match: { [field]: { $ne: null } } },
+    { $match: { [field]: { $ne: null }, ...FILTRO_FINALIZADO } },
     {
       $group: {
         _id: `$${field}`,
@@ -175,7 +176,7 @@ export async function listClientes({ q, page, limit, skip }) {
   });
 
   const [geral] = await Servico.aggregate([
-    { $match: { clienteRef: { $ne: null } } },
+    { $match: { clienteRef: { $ne: null }, ...FILTRO_FINALIZADO } },
     {
       $group: {
         _id: null,
@@ -252,11 +253,13 @@ export async function getClienteDetalhe(id) {
   ]);
 
   const statsById = new Map(carroStats.map((s) => [String(s._id), s]));
-  const valorTotal = servicos.reduce(
+  // Agendados e cancelados aparecem no histórico, mas não entram nos totais
+  const feitos = servicos.filter((s) => situacaoDe(s) === "finalizado");
+  const valorTotal = feitos.reduce(
     (acc, s) => acc + (s.valorTotal ?? s.valorPersonalizado ?? 0),
     0,
   );
-  const recebido = servicos.reduce(
+  const recebido = feitos.reduce(
     (acc, s) =>
       acc + (s.parcelas || []).reduce((a, p) => a + (p.pago ? p.valor : 0), 0),
     0,
@@ -275,13 +278,13 @@ export async function getClienteDetalhe(id) {
     }),
     servicos,
     stats: {
-      servicos: servicos.length,
+      servicos: feitos.length,
       valorTotal: round2(valorTotal),
       recebido: round2(recebido),
       aReceber: round2(valorTotal - recebido),
-      ticketMedio: servicos.length ? round2(valorTotal / servicos.length) : 0,
-      primeiroServico: servicos.at(-1)?.data || null,
-      ultimoServico: servicos[0]?.data || null,
+      ticketMedio: feitos.length ? round2(valorTotal / feitos.length) : 0,
+      primeiroServico: feitos.at(-1)?.data || null,
+      ultimoServico: feitos[0]?.data || null,
     },
   };
 }
@@ -296,6 +299,7 @@ export async function createCliente(data) {
   return Cliente.create({
     nome: data.nome.trim(),
     telefone: data.telefone?.trim(),
+    endereco: data.endereco?.trim() || undefined,
     obs: data.obs?.trim(),
   });
 }
@@ -320,6 +324,9 @@ export async function updateCliente(id, data) {
       await assertTelefone(telefone, cliente._id);
     }
     cliente.telefone = telefone;
+  }
+  if (data.endereco !== undefined) {
+    cliente.endereco = data.endereco?.trim() || undefined;
   }
   if (data.obs !== undefined) cliente.obs = data.obs.trim();
   await cliente.save();
@@ -365,10 +372,9 @@ export async function mergeClientes(fromId, toId) {
   );
   await Cliente.deleteOne({ _id: from._id });
   // Depois de excluir a origem, para o telefone não conflitar com ela mesma
-  if (!to.telefone && from.telefone) {
-    to.telefone = from.telefone;
-    await to.save();
-  }
+  if (!to.telefone && from.telefone) to.telefone = from.telefone;
+  if (!to.endereco && from.endereco) to.endereco = from.endereco;
+  if (to.isModified()) await to.save();
   return {
     from: from.toObject(),
     to: to.toObject(),

@@ -22,6 +22,8 @@ import { FormButtons } from "../../../components/clientes/ClienteFormModal";
 import useApiList, { useFilters } from "../../../hooks/useApiList";
 import { api } from "../../../libs/fetcher";
 import { formatMoney } from "../../../libs/money";
+import { formatDuracao } from "../../../libs/agenda";
+import DuracaoSelect from "../../../components/agenda/DuracaoSelect";
 
 export default function TiposServicosPage() {
   const { hasPermission } = useAuth();
@@ -126,6 +128,7 @@ export default function TiposServicosPage() {
                   <p className="text-xs text-gray-500 truncate">
                     {t.quantidade} serviço(s) · {formatMoney(t.faturado)}{" "}
                     faturado
+                    {formatDuracao(t) && ` · dura ${formatDuracao(t)}`}
                     {t.desc && ` · ${t.desc}`}
                   </p>
                 </div>
@@ -192,6 +195,8 @@ function TipoModal({ isOpen, tipo, onClose, onSaved }) {
         nome: tipo?.nome || "",
         valor: tipo?.valor ?? "",
         desc: tipo?.desc || "",
+        duracaoMin: tipo?.duracaoMin || null,
+        duracaoDias: tipo?.duracaoDias || null,
       });
   }, [isOpen, tipo]);
 
@@ -249,6 +254,17 @@ function TipoModal({ isOpen, tipo, onClose, onSaved }) {
             className={inputClass}
             value={form.valor ?? ""}
             onChange={(e) => setForm({ ...form, valor: e.target.value })}
+          />
+        </Field>
+        <Field
+          label="Duração padrão"
+          htmlFor="duracaoTipo"
+          hint="Sugerida ao agendar. Dá para mudar em cada serviço."
+        >
+          <DuracaoSelect
+            id="duracaoTipo"
+            value={form}
+            onChange={(v) => setForm({ ...form, ...v })}
           />
         </Field>
         <Field label="Descrição" htmlFor="descTipo">

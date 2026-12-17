@@ -18,6 +18,8 @@ const ClienteSchema = new mongoose.Schema(
     telefone: { type: String, trim: true },
     // Só os números: único entre os clientes que têm telefone (ver índice abaixo)
     telefoneNormalizado: { type: String },
+    // Endereço de busca do veículo
+    endereco: { type: String, trim: true },
     obs: { type: String, trim: true },
   },
   { timestamps: true },
