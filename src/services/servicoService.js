@@ -265,6 +265,14 @@ export async function updateServico(id, data) {
     });
   }
 
+  // À vista já recebido: o operador escolheu mover também a data do recebimento
+  if (data.dataPagamento && n.formaPagamento === "avista") {
+    const dataPagamento = parseDataPagamento(data.dataPagamento);
+    for (const p of servico.parcelas) {
+      if (p.pago) p.dataPagamento = dataPagamento;
+    }
+  }
+
   servico.semTipo = n.semTipo;
   servico.tipoServico = n.tipoServico;
   servico.valorPersonalizado = n.valorPersonalizado;
@@ -306,6 +314,26 @@ export async function pagarServico(id, { parcelaId, conta, data }) {
     p.dataPagamento = dataPagamento;
   }
   syncPago(servico);
+  await servico.save();
+  return getServicoById(servico._id);
+}
+
+function parseDataPagamento(data) {
+  const d = toDateOnly(data);
+  if (!d) throw badRequest("Data do recebimento inválida");
+  return d;
+}
+
+/** Corrige a data de um recebimento já registrado (valor e conta não mudam). */
+export async function alterarDataRecebimento(id, { parcelaId, data }) {
+  const servico = await Servico.findById(toObjectId(id));
+  if (!servico) throw notFound("Serviço não encontrado");
+  const parcela = servico.parcelas.find(
+    (p) => String(p._id) === String(parcelaId),
+  );
+  if (!parcela) throw badRequest("Parcela não encontrada");
+  if (!parcela.pago) throw badRequest("Esta parcela ainda não foi recebida");
+  parcela.dataPagamento = parseDataPagamento(data);
   await servico.save();
   return getServicoById(servico._id);
 }

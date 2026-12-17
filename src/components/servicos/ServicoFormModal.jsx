@@ -60,6 +60,8 @@ function fromServico(s) {
     obs: s.obs || "",
     // Serviço da v1: só tem o nome em texto, sem cadastro de cliente/veículo
     legado: !s.clienteRef,
+    // "manter" | "mudar": o que fazer com a data do recebimento se a data mudar
+    recebimento: "",
     clienteAlterado: false,
   };
 }
@@ -126,6 +128,17 @@ export default function ServicoFormModal({
     pagas,
   ]);
 
+  // À vista já recebido e a data do serviço mudou: o recebimento fica onde está?
+  const dataRecebida = toYmd(
+    servico?.parcelas?.find((p) => p.pago)?.dataPagamento,
+  );
+  const perguntarRecebimento =
+    editing &&
+    form.formaPagamento === "avista" &&
+    Boolean(dataRecebida) &&
+    form.data !== toYmd(servico.data) &&
+    form.data !== dataRecebida;
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (!form.semTipo && !form.tipoServico) {
@@ -146,6 +159,11 @@ export default function ServicoFormModal({
       !form.contaPagamento
     ) {
       toast("Selecione a conta onde o dinheiro entrou", "error");
+      return;
+    }
+
+    if (perguntarRecebimento && !form.recebimento) {
+      toast("Escolha se a data do recebimento muda junto", "error");
       return;
     }
 
@@ -183,6 +201,10 @@ export default function ServicoFormModal({
         conta: form.contaPagamento,
         data: form.dataPagamento,
       };
+    }
+
+    if (perguntarRecebimento && form.recebimento === "mudar") {
+      payload.dataPagamento = form.data;
     }
 
     setSaving(true);
@@ -293,6 +315,41 @@ export default function ServicoFormModal({
             </div>
           </Field>
         </div>
+
+        {perguntarRecebimento && (
+          <fieldset className="rounded-lg border border-amber-300 bg-amber-50 p-4">
+            <legend className="sr-only">Data do recebimento</legend>
+            <p className="text-sm font-medium text-gray-900">
+              Este serviço já foi recebido em {formatDate(dataRecebida)}. Mudar
+              a data do recebimento também?
+            </p>
+            <p className="text-xs text-gray-600 mt-1">
+              A receita e a divisão entre sócios contam no mês do recebimento,
+              não no do serviço.
+            </p>
+            <div className="mt-3 space-y-2">
+              {[
+                ["mudar", `Sim, mudar para ${formatDate(form.data)}`],
+                ["manter", `Não, manter em ${formatDate(dataRecebida)}`],
+              ].map(([v, label]) => (
+                <label
+                  key={v}
+                  className="flex items-center text-sm text-gray-700"
+                >
+                  <input
+                    type="radio"
+                    name="recebimento"
+                    value={v}
+                    checked={form.recebimento === v}
+                    onChange={() => set({ recebimento: v })}
+                    className="h-4 w-4 text-blue-600 border-gray-300"
+                  />
+                  <span className="ml-2">{label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
         {/* Pagamento */}
         <div className="rounded-lg border border-gray-200 p-4 space-y-4">
