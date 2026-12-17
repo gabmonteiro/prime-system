@@ -13,7 +13,12 @@ export default function ClienteFormModal({
   onSaved,
 }) {
   const toast = useToast();
-  const [form, setForm] = useState({ nome: "", telefone: "", obs: "" });
+  const [form, setForm] = useState({
+    nome: "",
+    telefone: "",
+    endereco: "",
+    obs: "",
+  });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -21,6 +26,7 @@ export default function ClienteFormModal({
       setForm({
         nome: cliente?.nome || "",
         telefone: cliente?.telefone || "",
+        endereco: cliente?.endereco || "",
         obs: cliente?.obs || "",
       });
     }
@@ -67,6 +73,19 @@ export default function ClienteFormModal({
             id="telefone"
             value={form.telefone}
             onChange={(telefone) => setForm((f) => ({ ...f, telefone }))}
+          />
+        </Field>
+        <Field
+          label="Endereço"
+          htmlFor="enderecoCliente"
+          hint="Opcional. Usado quando vocês buscam o carro."
+        >
+          <input
+            id="enderecoCliente"
+            className={inputClass}
+            value={form.endereco}
+            placeholder="Rua, número, bairro, cidade"
+            onChange={(e) => setForm({ ...form, endereco: e.target.value })}
           />
         </Field>
         <Field label="Observações" htmlFor="obs">

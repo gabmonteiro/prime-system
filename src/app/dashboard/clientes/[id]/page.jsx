@@ -15,6 +15,7 @@ import {
   PhoneIcon,
   ArrowsRightLeftIcon,
   BanknotesIcon,
+  CalendarDaysIcon,
 } from "@heroicons/react/24/outline";
 import DashboardLayout from "../../DashboardLayout";
 import { useAuth } from "../../../../context/authContext";
@@ -30,6 +31,10 @@ import ClienteFormModal, {
 import ServicoFormModal from "../../../../components/servicos/ServicoFormModal";
 import PagamentoModal from "../../../../components/servicos/PagamentoModal";
 import StatusPagamento from "../../../../components/servicos/StatusPagamento";
+import AgendamentoModal from "../../../../components/agenda/AgendamentoModal";
+import SituacaoBadge from "../../../../components/agenda/SituacaoBadge";
+import EnderecoMapa from "../../../../components/agenda/EnderecoMapa";
+import { isAgendado, isCancelado } from "../../../../libs/agenda";
 import useLookups from "../../../../hooks/useLookups";
 import { api, qs } from "../../../../libs/fetcher";
 import { formatMoney } from "../../../../libs/money";
@@ -56,6 +61,7 @@ export default function ClienteDetalhePage({ params }) {
     servico: null,
   });
   const [pagamento, setPagamento] = useState(null);
+  const [agendamento, setAgendamento] = useState(null);
   const [confirm, setConfirm] = useState(null); // { tipo: 'cliente'|'carro', item }
   const [merge, setMerge] = useState(null); // { tipo: 'cliente'|'carro', item }
 
@@ -157,6 +163,11 @@ export default function ClienteDetalhePage({ params }) {
                   <span>Cliente desde {formatDate(stats.primeiroServico)}</span>
                 )}
               </div>
+              {cliente.endereco && (
+                <div className="mt-2">
+                  <EnderecoMapa endereco={cliente.endereco} />
+                </div>
+              )}
               {cliente.obs && (
                 <p className="text-sm text-gray-500 mt-1">{cliente.obs}</p>
               )}
@@ -362,7 +373,9 @@ export default function ClienteDetalhePage({ params }) {
                       : s.tipoServico?.nome || "Tipo removido"}
                   </p>
                   <p className="text-sm text-gray-500 truncate">
-                    {formatDate(s.data)} · {s.carroRef?.modelo || s.nomeCarro}
+                    {formatDate(s.data)}
+                    {s.horaInicio && ` ${s.horaInicio}`} ·{" "}
+                    {s.carroRef?.modelo || s.nomeCarro}
                     {s.participantes?.length > 0 &&
                       ` · ${s.participantes.map((p) => p.name).join(", ")}`}
                   </p>
@@ -374,9 +387,23 @@ export default function ClienteDetalhePage({ params }) {
                   <p className="font-semibold text-gray-900">
                     {formatMoney(s.valorTotal)}
                   </p>
-                  <StatusPagamento servico={s} />
+                  <div className="flex flex-col items-end gap-1">
+                    <SituacaoBadge servico={s} />
+                    <StatusPagamento servico={s} />
+                  </div>
                 </div>
                 <div className="flex shrink-0">
+                  {(isAgendado(s) || isCancelado(s)) && (
+                    <button
+                      onClick={() =>
+                        setAgendamento({ ...s, clienteRef: cliente })
+                      }
+                      className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-full"
+                      title="Ver agendamento"
+                    >
+                      <CalendarDaysIcon className="h-4 w-4" />
+                    </button>
+                  )}
                   <button
                     onClick={() => setPagamento(s)}
                     className="p-1.5 text-green-600 hover:bg-green-50 rounded-full"
@@ -422,13 +449,14 @@ export default function ClienteDetalhePage({ params }) {
           servicoModal.servico
             ? {
                 ...servicoModal.servico,
-                clienteRef: { _id: cliente._id, nome: cliente.nome },
+                clienteRef: cliente,
               }
             : null
         }
         defaults={{
           clienteId: cliente._id,
           clienteNome: cliente.nome,
+          clienteEndereco: cliente.endereco || "",
           carros,
           carroId: carroFiltro || (carros.length === 1 ? carros[0]._id : ""),
         }}
@@ -436,6 +464,15 @@ export default function ClienteDetalhePage({ params }) {
         usuarios={usuarios}
         contas={contas}
         onSaved={load}
+      />
+      <AgendamentoModal
+        servico={agendamento}
+        onClose={() => setAgendamento(null)}
+        usuarios={usuarios}
+        canEdit={hasPermission("servicos", "update")}
+        onSaved={load}
+        onEdit={(s) => setServicoModal({ open: true, servico: s })}
+        onPagamento={setPagamento}
       />
       <PagamentoModal
         isOpen={!!pagamento}

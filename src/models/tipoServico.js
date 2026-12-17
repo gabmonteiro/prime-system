@@ -14,6 +14,9 @@ const TipoServicoSchema = new mongoose.Schema({
     type: String,
     trim: true,
   },
+  // Duração padrão sugerida ao agendar (editável em cada serviço)
+  duracaoMin: { type: Number },
+  duracaoDias: { type: Number },
   createdAt: {
     type: Date,
     default: Date.now,

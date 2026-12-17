@@ -1,12 +1,15 @@
 import Badge from "../ui/Badge";
 import { toDateOnly } from "../../libs/dates";
+import { situacaoDe } from "../../libs/agenda";
 
 export function statusServico(servico) {
   const parcelas = servico.parcelas || [];
   const pagas = parcelas.filter((p) => p.pago).length;
   const hoje = toDateOnly(new Date());
+  // Agendado ou cancelado não é dívida atrasada
+  const feito = situacaoDe(servico) === "finalizado";
   const atrasada = parcelas.some(
-    (p) => !p.pago && new Date(p.vencimento) < hoje,
+    (p) => feito && !p.pago && new Date(p.vencimento) < hoje,
   );
   if (servico.pago)
     return {

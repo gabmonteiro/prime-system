@@ -306,6 +306,7 @@ export default function AuditoriaPage() {
                     { value: "", label: "Todos os modelos" },
                     { value: "User", label: "Usuários" },
                     { value: "Servico", label: "Serviços" },
+                    { value: "Bloqueio", label: "Bloqueios da agenda" },
                     { value: "Despesa", label: "Despesas" },
                     { value: "FuturaCompra", label: "Futuras Compras" },
                     { value: "TipoServico", label: "Tipos de Serviço" },

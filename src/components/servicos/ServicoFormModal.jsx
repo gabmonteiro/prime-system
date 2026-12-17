@@ -15,6 +15,8 @@ import {
   toYmd,
 } from "../../libs/dates";
 import { useToast } from "../ui/Toast";
+import AgendaFields, { Opcoes } from "../agenda/AgendaFields";
+import { isAgendado } from "../../libs/agenda";
 
 function emptyForm() {
   const hoje = todayYmd();
@@ -38,6 +40,16 @@ function emptyForm() {
     contaPagamento: "",
     dataPagamento: hoje,
     obs: "",
+    // Agenda (tudo opcional)
+    agendar: false,
+    horaInicio: "",
+    duracaoMin: null,
+    duracaoDias: null,
+    duracaoEditada: false,
+    transporte: "",
+    entrega: "leva",
+    endereco: "",
+    clienteEndereco: "",
   };
 }
 
@@ -58,6 +70,14 @@ function fromServico(s) {
     numParcelas: s.parcelas?.length || 1,
     primeiroVencimento: toYmd(s.parcelas?.[0]?.vencimento || s.data),
     obs: s.obs || "",
+    horaInicio: s.horaInicio || "",
+    duracaoMin: s.duracaoMin || null,
+    duracaoDias: s.duracaoDias || null,
+    duracaoEditada: true,
+    transporte: s.transporte || "",
+    entrega: s.entrega || "leva",
+    endereco: s.endereco || "",
+    clienteEndereco: s.clienteRef?.endereco || "",
     // Serviço da v1: só tem o nome em texto, sem cadastro de cliente/veículo
     legado: !s.clienteRef,
     // "manter" | "mudar": o que fazer com a data do recebimento se a data mudar
@@ -80,6 +100,7 @@ export default function ServicoFormModal({
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const editing = Boolean(servico?._id);
+  const agendando = editing ? isAgendado(servico) : form.agendar;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -154,6 +175,7 @@ export default function ServicoFormModal({
     }
     if (
       !editing &&
+      !agendando &&
       form.formaPagamento === "avista" &&
       form.jaPago &&
       !form.contaPagamento
@@ -195,8 +217,20 @@ export default function ServicoFormModal({
           ? form.primeiroVencimento
           : undefined,
       obs: form.obs,
+      horaInicio: form.horaInicio,
+      duracaoMin: form.duracaoMin,
+      duracaoDias: form.duracaoDias,
+      transporte: form.transporte,
+      entrega: form.transporte === "busca" ? form.entrega : "",
+      endereco: form.transporte === "busca" ? form.endereco : "",
     };
-    if (!editing && form.formaPagamento === "avista" && form.jaPago) {
+    if (!editing) payload.situacao = agendando ? "agendado" : "finalizado";
+    if (
+      !editing &&
+      !agendando &&
+      form.formaPagamento === "avista" &&
+      form.jaPago
+    ) {
       payload.pagamento = {
         conta: form.contaPagamento,
         data: form.dataPagamento,
@@ -215,7 +249,13 @@ export default function ServicoFormModal({
             body: { id: servico._id, ...payload },
           })
         : await api("/api/servico", { method: "POST", body: payload });
-      toast(editing ? "Serviço atualizado!" : "Serviço criado!");
+      toast(
+        editing
+          ? "Serviço atualizado!"
+          : agendando
+            ? "Serviço agendado!"
+            : "Serviço criado!",
+      );
       onSaved?.(saved);
       onClose();
     } catch (err) {
@@ -229,11 +269,37 @@ export default function ServicoFormModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={editing ? "Editar Serviço" : "Novo Serviço"}
+      title={
+        editing
+          ? agendando
+            ? "Editar Agendamento"
+            : "Editar Serviço"
+          : "Novo Serviço"
+      }
       size="lg"
       closeOnOverlayClick={false}
     >
       <form onSubmit={handleSubmit} className="space-y-6">
+        {!editing && (
+          <Opcoes
+            label="Situação do serviço"
+            value={agendando ? "agendar" : "feito"}
+            onChange={(v) =>
+              set(
+                v === "agendar"
+                  ? { agendar: true, formaPagamento: "avista" }
+                  : {
+                      agendar: false,
+                      data: form.data > todayYmd() ? todayYmd() : form.data,
+                    },
+              )
+            }
+            options={[
+              ["feito", "Já foi feito"],
+              ["agendar", "Agendar"],
+            ]}
+          />
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
           {form.legado && !form.clienteAlterado && (
             <p className="md:col-span-2 -mb-2 text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
@@ -252,7 +318,19 @@ export default function ServicoFormModal({
               id="tipoServico"
               value={form.tipoServico}
               disabled={form.semTipo}
-              onChange={(v) => set({ tipoServico: v })}
+              onChange={(v) => {
+                const tipo = tipos.find((t) => t._id === v);
+                set({
+                  tipoServico: v,
+                  // Sugere a duração do tipo, sem passar por cima do que foi editado
+                  ...(form.duracaoEditada
+                    ? {}
+                    : {
+                        duracaoMin: tipo?.duracaoMin || null,
+                        duracaoDias: tipo?.duracaoDias || null,
+                      }),
+                });
+              }}
               placeholder="Selecione o tipo"
               options={tipos.map((t) => ({
                 value: t._id,
@@ -304,7 +382,14 @@ export default function ServicoFormModal({
             <DatePicker
               id="data"
               value={form.data}
-              onChange={(v) => set({ data: v })}
+              onChange={(v) =>
+                set(
+                  // Data futura só pode ser agendamento
+                  !editing && v > todayYmd()
+                    ? { data: v, agendar: true, formaPagamento: "avista" }
+                    : { data: v },
+                )
+              }
               required
             />
           </Field>
@@ -315,6 +400,13 @@ export default function ServicoFormModal({
             </div>
           </Field>
         </div>
+
+        <AgendaFields
+          form={form}
+          set={set}
+          agendando={agendando}
+          servicoId={servico?._id}
+        />
 
         {perguntarRecebimento && (
           <fieldset className="rounded-lg border border-amber-300 bg-amber-50 p-4">
@@ -351,131 +443,139 @@ export default function ServicoFormModal({
           </fieldset>
         )}
 
-        {/* Pagamento */}
-        <div className="rounded-lg border border-gray-200 p-4 space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-gray-700 mr-2">
-              Pagamento:
-            </span>
-            {[
-              ["avista", "À vista"],
-              ["parcelado", "Parcelado"],
-            ].map(([v, label]) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() =>
-                  set({
-                    formaPagamento: v,
-                    numParcelas:
-                      v === "parcelado" ? Math.max(2, form.numParcelas) : 1,
-                  })
-                }
-                className={`px-3 py-1.5 text-sm rounded-lg border ${
-                  form.formaPagamento === v
-                    ? "bg-blue-600 border-blue-600 text-white"
-                    : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-            {pagas.length > 0 && (
-              <span className="text-xs text-gray-500">
-                {pagas.length} parcela(s) já recebida(s) serão mantidas
+        {/* Pagamento: ao agendar, fica para quando finalizar */}
+        {(editing || !agendando) && (
+          <div className="rounded-lg border border-gray-200 p-4 space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium text-gray-700 mr-2">
+                Pagamento:
               </span>
-            )}
-          </div>
-
-          {form.formaPagamento === "parcelado" && (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field label="Nº de parcelas" htmlFor="numParcelas">
-                  <input
-                    id="numParcelas"
-                    type="number"
-                    min={Math.max(2, pagas.length)}
-                    max="48"
-                    value={form.numParcelas}
-                    onChange={(e) => set({ numParcelas: e.target.value })}
-                    className={inputClass}
-                  />
-                </Field>
-                <Field
-                  label="1º vencimento"
-                  htmlFor="primeiroVencimento"
-                  hint="As demais vencem no mesmo dia dos meses seguintes"
+              {[
+                ["avista", "À vista"],
+                ["parcelado", "Parcelado"],
+              ].map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() =>
+                    set({
+                      formaPagamento: v,
+                      numParcelas:
+                        v === "parcelado" ? Math.max(2, form.numParcelas) : 1,
+                    })
+                  }
+                  className={`px-3 py-1.5 text-sm rounded-lg border ${
+                    form.formaPagamento === v
+                      ? "bg-blue-600 border-blue-600 text-white"
+                      : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+                  }`}
                 >
-                  <DatePicker
-                    id="primeiroVencimento"
-                    value={form.primeiroVencimento}
-                    onChange={(v) => set({ primeiroVencimento: v })}
-                  />
-                </Field>
-              </div>
-              {previewParcelas.length > 0 && (
-                <div className="text-sm">
-                  <p className="text-gray-600 mb-2">Parcelas a receber:</p>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {previewParcelas.map((p) => (
-                      <div
-                        key={p.numero}
-                        className="px-3 py-2 rounded-lg bg-blue-50 text-blue-900"
-                      >
-                        <div className="text-xs text-blue-700">
-                          {p.numero}ª · {formatDate(p.vencimento)}
-                        </div>
-                        <div className="font-semibold">
-                          {formatMoney(p.valor)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {form.formaPagamento === "avista" && !editing && (
-            <div className="space-y-4">
-              <Toggle
-                checked={form.jaPago}
-                onChange={(v) => set({ jaPago: v })}
-                labelOn="Já foi pago"
-                labelOff="Ainda não foi pago"
-              />
-              {form.jaPago && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Field label="Entrou na conta" htmlFor="contaPagamento">
-                    <ContaSelect
-                      id="contaPagamento"
-                      contas={contas}
-                      value={form.contaPagamento}
-                      onChange={(v) => set({ contaPagamento: v })}
-                    />
-                  </Field>
-                  <Field label="Data do pagamento" htmlFor="dataPagamento">
-                    <DatePicker
-                      id="dataPagamento"
-                      value={form.dataPagamento}
-                      onChange={(v) => set({ dataPagamento: v })}
-                    />
-                  </Field>
-                </div>
+                  {label}
+                </button>
+              ))}
+              {pagas.length > 0 && (
+                <span className="text-xs text-gray-500">
+                  {pagas.length} parcela(s) já recebida(s) serão mantidas
+                </span>
               )}
             </div>
-          )}
-          {editing && (
-            <p className="text-xs text-gray-500">
-              Para registrar ou desfazer recebimentos use o botão de pagamento
-              na lista.
-            </p>
-          )}
-        </div>
+
+            {form.formaPagamento === "parcelado" && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field label="Nº de parcelas" htmlFor="numParcelas">
+                    <input
+                      id="numParcelas"
+                      type="number"
+                      min={Math.max(2, pagas.length)}
+                      max="48"
+                      value={form.numParcelas}
+                      onChange={(e) => set({ numParcelas: e.target.value })}
+                      className={inputClass}
+                    />
+                  </Field>
+                  <Field
+                    label="1º vencimento"
+                    htmlFor="primeiroVencimento"
+                    hint="As demais vencem no mesmo dia dos meses seguintes"
+                  >
+                    <DatePicker
+                      id="primeiroVencimento"
+                      value={form.primeiroVencimento}
+                      onChange={(v) => set({ primeiroVencimento: v })}
+                    />
+                  </Field>
+                </div>
+                {previewParcelas.length > 0 && (
+                  <div className="text-sm">
+                    <p className="text-gray-600 mb-2">Parcelas a receber:</p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {previewParcelas.map((p) => (
+                        <div
+                          key={p.numero}
+                          className="px-3 py-2 rounded-lg bg-blue-50 text-blue-900"
+                        >
+                          <div className="text-xs text-blue-700">
+                            {p.numero}ª · {formatDate(p.vencimento)}
+                          </div>
+                          <div className="font-semibold">
+                            {formatMoney(p.valor)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {form.formaPagamento === "avista" && !editing && (
+              <div className="space-y-4">
+                <Toggle
+                  checked={form.jaPago}
+                  onChange={(v) => set({ jaPago: v })}
+                  labelOn="Já foi pago"
+                  labelOff="Ainda não foi pago"
+                />
+                {form.jaPago && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Field label="Entrou na conta" htmlFor="contaPagamento">
+                      <ContaSelect
+                        id="contaPagamento"
+                        contas={contas}
+                        value={form.contaPagamento}
+                        onChange={(v) => set({ contaPagamento: v })}
+                      />
+                    </Field>
+                    <Field label="Data do pagamento" htmlFor="dataPagamento">
+                      <DatePicker
+                        id="dataPagamento"
+                        value={form.dataPagamento}
+                        onChange={(v) => set({ dataPagamento: v })}
+                      />
+                    </Field>
+                  </div>
+                )}
+              </div>
+            )}
+            {editing && (
+              <p className="text-xs text-gray-500">
+                Para registrar ou desfazer recebimentos use o botão de pagamento
+                na lista.
+              </p>
+            )}
+          </div>
+        )}
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-3">
             Participantes do Serviço
+            {agendando && (
+              <span className="font-normal text-gray-500">
+                {" "}
+                (pode definir ao finalizar)
+              </span>
+            )}
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {usuarios
@@ -531,7 +631,11 @@ export default function ServicoFormModal({
             className="flex-1 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50"
             disabled={saving}
           >
-            {saving ? "Salvando..." : `${editing ? "Salvar" : "Criar"} Serviço`}
+            {saving
+              ? "Salvando..."
+              : agendando && !editing
+                ? "Agendar"
+                : `${editing ? "Salvar" : "Criar"} Serviço`}
           </button>
         </div>
       </form>

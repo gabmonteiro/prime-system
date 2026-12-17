@@ -15,6 +15,7 @@ import { api } from "../../libs/fetcher";
 import { formatMoney } from "../../libs/money";
 import { formatDate, todayYmd, toDateOnly, toYmd } from "../../libs/dates";
 import { useToast } from "../ui/Toast";
+import { situacaoDe } from "../../libs/agenda";
 
 /** Recebimentos de um serviço: receber parcelas (escolhendo a conta) ou desfazer. */
 export default function PagamentoModal({
@@ -161,7 +162,10 @@ export default function PagamentoModal({
 
         <ul className="divide-y divide-gray-100 border border-gray-200 rounded-lg">
           {parcelas.map((p) => {
-            const atrasada = !p.pago && new Date(p.vencimento) < hoje;
+            const atrasada =
+              situacaoDe(atual) === "finalizado" &&
+              !p.pago &&
+              new Date(p.vencimento) < hoje;
             return (
               <li key={p._id} className="flex flex-wrap items-center gap-3 p-3">
                 {p.pago ? (
